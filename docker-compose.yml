@@ -1,0 +1,162 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Managem – Server Docker Compose
+#
+# Usage (pick ONE profile at a time):
+#
+#   PostgreSQL (recommended for production):
+#     docker compose --profile postgres up --build
+#
+#   MySQL:
+#     docker compose --profile mysql up --build
+#
+#   SQLite (no external DB – great for local / single-node):
+#     docker compose --profile sqlite up --build
+#
+# Optional: copy .env.docker to .env.compose and customise secrets before
+# running, then pass it with --env-file .env.compose
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: managem
+
+services:
+
+  # ── PostgreSQL database ────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    profiles: [postgres]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       ${POSTGRES_DB:-managem}
+      POSTGRES_USER:     ${POSTGRES_USER:-managem}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-managem_pass}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-managem} -d ${POSTGRES_DB:-managem}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── MySQL database ─────────────────────────────────────────────────────────
+  mysql:
+    image: mysql:8.3
+    profiles: [mysql]
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE:      ${MYSQL_DB:-managem}
+      MYSQL_USER:          ${MYSQL_USER:-managem}
+      MYSQL_PASSWORD:      ${MYSQL_PASSWORD:-managem_pass}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_pass}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1",
+             "-u", "${MYSQL_USER:-managem}",
+             "-p${MYSQL_PASSWORD:-managem_pass}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── App – PostgreSQL variant ───────────────────────────────────────────────
+  app-postgres:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: [postgres]
+    restart: unless-stopped
+    ports:
+      - "${PORT:-5000}:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV:               ${NODE_ENV:-production}
+      PORT:                   5000
+      # DB
+      DB_DIALECT:             postgres
+      DB_HOST:                postgres
+      DB_PORT:                5432
+      DB_NAME:                ${POSTGRES_DB:-managem}
+      DB_USER:                ${POSTGRES_USER:-managem}
+      DB_PASSWORD:            ${POSTGRES_PASSWORD:-managem_pass}
+      # Auth
+      JWT_SECRET:             ${JWT_SECRET:-change_me_in_production}
+      JWT_REFRESH_SECRET:     ${JWT_REFRESH_SECRET:-change_me_refresh_in_production}
+      JWT_EXPIRES_IN:         ${JWT_EXPIRES_IN:-7d}
+      JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-30d}
+      # App
+      CLIENT_URL:             ${CLIENT_URL:-http://localhost:3000}
+      UPLOAD_DIR:             uploads
+      MAX_FILE_SIZE:          ${MAX_FILE_SIZE:-10485760}
+    volumes:
+      - uploads_postgres:/app/uploads
+
+  # ── App – MySQL variant ────────────────────────────────────────────────────
+  app-mysql:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: [mysql]
+    restart: unless-stopped
+    ports:
+      - "${PORT:-5000}:5000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      NODE_ENV:               ${NODE_ENV:-production}
+      PORT:                   5000
+      # DB
+      DB_DIALECT:             mysql
+      DB_HOST:                mysql
+      DB_PORT:                3306
+      DB_NAME:                ${MYSQL_DB:-managem}
+      DB_USER:                ${MYSQL_USER:-managem}
+      DB_PASSWORD:            ${MYSQL_PASSWORD:-managem_pass}
+      # Auth
+      JWT_SECRET:             ${JWT_SECRET:-change_me_in_production}
+      JWT_REFRESH_SECRET:     ${JWT_REFRESH_SECRET:-change_me_refresh_in_production}
+      JWT_EXPIRES_IN:         ${JWT_EXPIRES_IN:-7d}
+      JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-30d}
+      # App
+      CLIENT_URL:             ${CLIENT_URL:-http://localhost:3000}
+      UPLOAD_DIR:             uploads
+      MAX_FILE_SIZE:          ${MAX_FILE_SIZE:-10485760}
+    volumes:
+      - uploads_mysql:/app/uploads
+
+  # ── App – SQLite variant (standalone, no external DB) ─────────────────────
+  app-sqlite:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: [sqlite]
+    restart: unless-stopped
+    ports:
+      - "${PORT:-5000}:5000"
+    environment:
+      NODE_ENV:               ${NODE_ENV:-production}
+      PORT:                   5000
+      # DB
+      DB_DIALECT:             sqlite
+      DB_STORAGE:             /app/data/managem.sqlite
+      # Auth
+      JWT_SECRET:             ${JWT_SECRET:-change_me_in_production}
+      JWT_REFRESH_SECRET:     ${JWT_REFRESH_SECRET:-change_me_refresh_in_production}
+      JWT_EXPIRES_IN:         ${JWT_EXPIRES_IN:-7d}
+      JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-30d}
+      # App
+      CLIENT_URL:             ${CLIENT_URL:-http://localhost:3000}
+      UPLOAD_DIR:             uploads
+      MAX_FILE_SIZE:          ${MAX_FILE_SIZE:-10485760}
+    volumes:
+      - sqlite_data:/app/data
+      - uploads_sqlite:/app/uploads
+
+volumes:
+  postgres_data:
+  mysql_data:
+  sqlite_data:
+  uploads_postgres:
+  uploads_mysql:
+  uploads_sqlite:

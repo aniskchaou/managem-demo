@@ -1,0 +1,2 @@
+WebSocket disconnect observed after 30 minutes of inactivity.
+Reconnect attempts: 3
